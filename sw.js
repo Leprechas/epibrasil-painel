@@ -1,4 +1,4 @@
-const CACHE_NAME = "epibrasil-v1788261443";
+const CACHE_NAME = "epibrasil-v20261211";
 const STATIC_ASSETS = [
   "/",
   "/index.html",

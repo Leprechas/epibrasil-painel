@@ -23,7 +23,8 @@
   <meta name="twitter:description" content="Visualização exploratória de doenças e agravos notificados no Brasil.">
 
   <link rel="manifest" href="pwa-manifest.json">
-  <meta name="theme-color" content="#006955">
+  <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#14181d" media="(prefers-color-scheme: dark)">
 
   <script type="application/ld+json">
   {
@@ -52,332 +53,311 @@
 
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Source+Sans+3:ital,wght@0,400;0,500;0,600;0,700;1,400&display=swap" rel="stylesheet">
 
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
-  <link rel="stylesheet" href="style.css?v=20260901">
+  <link rel="stylesheet" href="style.css?v=20261211">
 
   <script src="https://cdn.plot.ly/plotly-2.35.2.min.js"></script>
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 </head>
 
 <body>
-  <div id="loading-bar" class="loading-bar"></div>
+  <a class="skip-link" href="#conteudo">Pular para os resultados</a>
+  <div id="loading-bar" class="loading-bar" aria-hidden="true"></div>
   <div id="toast-container" class="toast-container" role="status" aria-live="polite" aria-atomic="false"></div>
 
-  <header class="topbar">
-    <div class="brand">
-      <h1 class="site-title">
-        <img src="assets/epibrasil-logo.png" alt="EpiBrasil Painel — Painel Epidemiológico Brasileiro" class="site-logo site-logo-light">
-        <img src="assets/epibrasil-logo-dark.png" alt="EpiBrasil Painel — Painel Epidemiológico Brasileiro" class="site-logo site-logo-dark">
+  <header class="masthead">
+    <div class="masthead-id">
+      <h1 class="wordmark">
+        <svg class="wordmark-mark" viewBox="0 0 30 22" aria-hidden="true" focusable="false">
+          <rect x="0" y="17" width="4" height="5"/>
+          <rect x="5" y="11" width="4" height="11"/>
+          <rect x="10" y="2" width="4" height="20"/>
+          <rect x="15" y="6" width="4" height="16"/>
+          <rect x="20" y="13" width="4" height="9"/>
+          <rect x="25" y="18" width="4" height="4"/>
+        </svg>
+        <span>EpiBrasil</span>
       </h1>
-      <p class="brand-subtitle">
-        Painel Epidemiológico Brasileiro para visualização exploratória de doenças e agravos notificados,
-        com indicadores municipais, estaduais e nacionais.
-      </p>
-      <div class="source-strip">
-        <span class="source-chip">Casos: SINAN/DATASUS</span>
-        <span class="source-chip">População: IBGE/SIDRA</span>
-        <span class="source-chip">Malhas: GeoJSON territorial</span>
-      </div>
+      <p class="masthead-desc">Doenças e agravos de notificação no Brasil, por município e ano. Dados do SINAN e do IBGE.</p>
     </div>
-
-    <div class="top-actions">
-      <span id="row-count" class="badge">carregando...</span>
-      <button id="theme-toggle" type="button" class="theme-toggle-btn" title="Alternar tema claro/escuro">
-        <span class="theme-icon-light">&#9789;</span>
-        <span class="theme-icon-dark">&#9788;</span>
+    <div class="masthead-actions">
+      <button id="about-panel-btn" type="button" class="btn-text">Sobre os dados</button>
+      <button id="theme-toggle" type="button" class="btn-icon" aria-label="Alternar tema claro ou escuro" title="Alternar tema claro ou escuro">
+        <svg viewBox="0 0 20 20" aria-hidden="true" focusable="false"><circle cx="10" cy="10" r="7.25" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M10 2.75a7.25 7.25 0 0 1 0 14.5z" fill="currentColor"/></svg>
       </button>
-      <button id="about-panel-btn" type="button" class="about-btn">Sobre, fonte e metodologia</button>
     </div>
   </header>
 
-  <main class="layout">
-    <aside class="panel filters">
-      <h2>Filtros</h2>
+  <div class="layout">
+    <aside class="filters" aria-label="Filtros">
+      <fieldset>
+        <legend>Recorte</legend>
 
-      <label>
-        Doença
+        <label for="disease">Doença ou agravo</label>
         <select id="disease"></select>
-      </label>
 
-      <label>
-        Anos
-        <select id="year" multiple size="8"></select>
-      </label>
+        <label for="year">Anos</label>
+        <select id="year" multiple size="7"></select>
+        <div class="year-actions">
+          <button id="all-years" type="button" class="btn-quiet">Todos os anos</button>
+          <button id="last-year" type="button" class="btn-quiet">Último ano</button>
+        </div>
+        <p class="hint">Ctrl ou Shift marcam vários anos. O percentual ao lado de um ano aparece quando menos de 80% dos municípios da série notificaram naquele ano.</p>
 
-      <div class="year-actions">
-        <button id="all-years" type="button" class="secondary mini">Todos</button>
-        <button id="last-year" type="button" class="secondary mini">Mais recente</button>
-      </div>
-
-      <p class="hint">Use Ctrl ou Shift para selecionar vários anos manualmente. Use "Todos" para agregar o período completo.</p>
-
-      <label>
-        Região
+        <label for="region">Região</label>
         <select id="region">
-          <option value="">Todas as regiões</option>
+          <option value="">Todas</option>
           <option value="Norte">Norte</option>
           <option value="Nordeste">Nordeste</option>
           <option value="Centro-Oeste">Centro-Oeste</option>
           <option value="Sudeste">Sudeste</option>
           <option value="Sul">Sul</option>
         </select>
-      </label>
 
-      <label>
-        UF
+        <label for="uf">UF</label>
         <select id="uf"></select>
-      </label>
 
-      <label>
-        Município
-        <input id="mun" list="mun-list" placeholder="Digite o município">
+        <label for="mun">Município</label>
+        <input id="mun" list="mun-list" placeholder="Nome do município" autocomplete="off">
         <datalist id="mun-list"></datalist>
-      </label>
+      </fieldset>
 
-      <label>
-        Comparar doenças
-        <input id="compare-search" type="text" placeholder="Buscar doença..." class="compare-search">
-        <select id="compare" multiple size="4"></select>
-      </label>
-      <p class="hint">Selecione doenças para comparar séries temporais. Use Ctrl para múltiplas.</p>
-
-      <label>
-        Comparar municípios
-        <input id="compare-mun-search" type="text" placeholder="Buscar município..." class="compare-search">
-        <select id="compare-mun" multiple size="4"></select>
-      </label>
-      <p class="hint">Selecione até 6 municípios para comparar séries temporais da doença atual. Use Ctrl para múltiplas.</p>
-
-      <label>
-        Comparar UFs
-        <input id="compare-uf-search" type="text" placeholder="Buscar UF..." class="compare-search">
-        <select id="compare-uf" multiple size="4"></select>
-      </label>
-      <p class="hint">Selecione até 6 UFs para comparar séries temporais da doença atual. Use Ctrl para múltiplas.</p>
-
-      <label>
-        Indicador
-        <select id="indicator">
+      <fieldset>
+        <legend>Indicador</legend>
+        <div class="segmented" role="group" aria-label="Indicador usado nos mapas, rankings e comparações">
+          <button type="button" id="seg-casos" data-indicator="casos" class="active" aria-pressed="true">Casos</button>
+          <button type="button" id="seg-inc" data-indicator="incidencia_100mil" aria-pressed="false">Por 100 mil hab.</button>
+        </div>
+        <select id="indicator" class="visually-hidden" aria-hidden="true" tabindex="-1">
           <option value="casos">Casos</option>
           <option value="incidencia_100mil">Incidência / 100 mil</option>
         </select>
-      </label>
 
-      <div class="segmented" role="group" aria-label="Indicador do mapa">
-        <button type="button" id="seg-casos" data-indicator="casos" class="active" aria-pressed="true">Casos</button>
-        <button type="button" id="seg-inc" data-indicator="incidencia_100mil" aria-pressed="false">Incidência</button>
-      </div>
-
-      <label>
-        Classificação dos mapas
+        <label for="map-class">Classes do mapa</label>
         <select id="map-class">
           <option value="equal">Intervalos iguais</option>
           <option value="quantile">Quantis</option>
-          <option value="log">Logarítmica</option>
+          <option value="log">Escala logarítmica</option>
         </select>
-      </label>
 
-      <span class="label-text">Faixa de incidência / 100 mil</span>
-      <div class="range-inputs">
-        <input id="inc-min" type="number" placeholder="Mín" step="any" min="0" aria-label="Incidência mínima por 100 mil">
-        <span class="range-sep">—</span>
-        <input id="inc-max" type="number" placeholder="Máx" step="any" min="0" aria-label="Incidência máxima por 100 mil">
+        <span class="label" id="inc-range-label">Incidência por 100 mil (mín. e máx.)</span>
+        <div class="range-inputs" role="group" aria-labelledby="inc-range-label">
+          <input id="inc-min" type="number" placeholder="mín." step="any" min="0" aria-label="Incidência mínima por 100 mil">
+          <span class="range-sep" aria-hidden="true">a</span>
+          <input id="inc-max" type="number" placeholder="máx." step="any" min="0" aria-label="Incidência máxima por 100 mil">
+        </div>
+        <p class="hint">Restringe o mapa e a tabela de municípios a essa faixa.</p>
+      </fieldset>
+
+      <details class="compare-group">
+        <summary>Comparar séries</summary>
+
+        <label for="compare-search">Outras doenças</label>
+        <input id="compare-search" type="search" placeholder="Buscar doença" class="compare-search">
+        <select id="compare" multiple size="4" aria-label="Doenças para comparar"></select>
+
+        <label for="compare-mun-search">Municípios (até 6)</label>
+        <input id="compare-mun-search" type="search" placeholder="Buscar município" class="compare-search">
+        <select id="compare-mun" multiple size="4" aria-label="Municípios para comparar"></select>
+
+        <label for="compare-uf-search">UFs (até 6)</label>
+        <input id="compare-uf-search" type="search" placeholder="Buscar UF" class="compare-search">
+        <select id="compare-uf" multiple size="4" aria-label="UFs para comparar"></select>
+        <p class="hint">Use Ctrl para marcar mais de um item.</p>
+      </details>
+
+      <div class="filter-actions">
+        <button id="apply" type="button" class="btn-primary">Atualizar painel</button>
+        <button id="clear" type="button" class="btn-quiet">Limpar filtros</button>
+        <button id="download-csv" type="button" class="btn-quiet">Baixar CSV do recorte</button>
       </div>
-      <p class="hint">Filtra municípios por faixa de incidência no mapa e tabela.</p>
 
-      <button id="apply" type="button">Atualizar painel</button>
-      <button id="clear" type="button" class="secondary">Limpar filtros</button>
-      <button id="download-csv" type="button" class="download-btn">Baixar CSV filtrado</button>
-
-      <p class="note">
-        Base atual: casos agregados por município-ano. A incidência usa população municipal por ano.
-        Quando necessário, a população pode ser interpolada ou extrapolada.
-      </p>
+      <p class="base-note"><span id="row-count">Carregando dados…</span></p>
     </aside>
 
-    <section class="content">
-      <section class="cards">
-        <article class="card"><span>Casos nos anos selecionados<button type="button" class="info-icon" tabindex="0" data-tip="Soma de casos notificados nos anos e filtros geográficos selecionados.">i</button></span><strong id="card-casos">—</strong></article>
-        <article class="card"><span>População-ano somada<button type="button" class="info-icon" tabindex="0" data-tip="Soma da população de cada ano selecionado. Para múltiplos anos, os valores anuais são somados, não é a população atual.">i</button></span><strong id="card-pop">—</strong></article>
-        <article class="card"><span>População-ano média<button type="button" class="info-icon" tabindex="0" data-tip="População-ano somada dividida pelo número de anos selecionados.">i</button></span><strong id="card-pop-media">—</strong></article>
-        <article class="card"><span>Incidência / 100 mil<button type="button" class="info-icon" tabindex="0" data-tip="Casos ÷ população-ano somada × 100.000. Sensível a instabilidade em municípios pequenos.">i</button></span><strong id="card-inc">—</strong></article>
-        <article class="card"><span>Municípios com notificações<button type="button" class="info-icon" tabindex="0" data-tip="Número de municípios distintos com pelo menos 1 caso notificado no período selecionado.">i</button></span><strong id="card-muns">—</strong></article>
-        <article class="card"><span>Período selecionado<button type="button" class="info-icon" tabindex="0" data-tip="Anos incluídos na seleção atual.">i</button></span><strong id="card-periodo">—</strong></article>
-        <article class="card"><span>UFs com notificações<button type="button" class="info-icon" tabindex="0" data-tip="Número de Unidades Federativas com pelo menos 1 caso notificado no período selecionado.">i</button></span><strong id="card-ufs">—</strong></article>
-        <article class="card"><span>Cobertura populacional<button type="button" class="info-icon" tabindex="0" data-tip="Percentual de municípios com notificação que também têm dado populacional válido (exato ou estimado) disponível.">i</button></span><strong id="card-cobertura">—</strong></article>
-        <article class="card"><span>Tendência temporal<button type="button" class="info-icon" tabindex="0" data-tip="Compara o primeiro e o último ano da série: Alta/Queda se a variação for maior que 10%, Estável caso contrário.">i</button></span><strong id="card-tendencia">—</strong></article>
+    <main id="conteudo" class="content" tabindex="-1">
+      <section class="readout" aria-live="polite">
+        <h2 id="readout-title" class="readout-title">Carregando…</h2>
+        <p id="readout-text" class="readout-text"></p>
+
+        <dl class="facts">
+          <div>
+            <dt><button type="button" class="term" data-tip="Anos incluídos na seleção atual.">Período</button></dt>
+            <dd id="card-periodo">—</dd>
+          </div>
+          <div>
+            <dt><button type="button" class="term" data-tip="Soma da população de cada ano selecionado. Com vários anos, é o denominador em pessoas-ano, não a população atual.">População-ano somada</button></dt>
+            <dd id="card-pop">—</dd>
+          </div>
+          <div>
+            <dt><button type="button" class="term" data-tip="População-ano somada dividida pelo número de anos selecionados.">População média por ano</button></dt>
+            <dd id="card-pop-media">—</dd>
+          </div>
+          <div>
+            <dt><button type="button" class="term" data-tip="Percentual dos municípios com notificação que têm população disponível (exata ou estimada).">Cobertura populacional</button></dt>
+            <dd id="card-cobertura">—</dd>
+          </div>
+          <div>
+            <dt><button type="button" class="term" data-tip="Compara os casos do primeiro e do último ano selecionados. Variação de até 10% conta como estável.">Primeiro vs. último ano</button></dt>
+            <dd id="card-tendencia">—</dd>
+          </div>
+        </dl>
+        <p class="facts-note">* Inclui população estimada por interpolação ou extrapolação.</p>
       </section>
 
-      <section class="grid">
-        <article class="panel wide">
-          <h2>Série histórica de casos</h2>
-          <p class="subtle">Barras: casos anuais. Linha: incidência por 100 mil habitantes, quando houver população disponível.</p>
-          <div class="chart-toolbar">
-            <button id="download-series-png" type="button" class="download-btn secondary-download">Baixar série (PNG)</button>
+      <section class="block" aria-labelledby="h-serie">
+        <div class="block-head">
+          <div>
+            <h2 id="h-serie">Série histórica</h2>
+            <p class="caption">Todos os anos disponíveis para o local escolhido. Os anos selecionados aparecem em cor; os demais, em cinza.</p>
           </div>
-          <div id="series" class="chart">
-            <div class="chart-skeleton"><span></span><span></span><span></span><span></span><span></span></div>
-          </div>
-        </article>
-
-        <article id="compare-panel" class="panel wide" style="display:none">
-          <h2>Comparação entre doenças</h2>
-          <p class="subtle">Séries temporais das doenças selecionadas para comparação, com o indicador ativo.</p>
-          <div class="chart-toolbar">
-            <button id="download-compare-png" type="button" class="download-btn secondary-download">Baixar comparação (PNG)</button>
-          </div>
-          <div id="compare-chart" class="chart">
-            <div class="chart-skeleton"><span></span><span></span><span></span><span></span><span></span></div>
-          </div>
-        </article>
-
-        <article id="compare-mun-panel" class="panel wide" style="display:none">
-          <h2>Comparação entre municípios</h2>
-          <p class="subtle">Séries temporais dos municípios selecionados, para a doença e o indicador ativos.</p>
-          <div class="chart-toolbar">
-            <button id="download-compare-mun-png" type="button" class="download-btn secondary-download">Baixar comparação municipal (PNG)</button>
-          </div>
-          <div id="compare-mun-chart" class="chart">
-            <div class="chart-skeleton"><span></span><span></span><span></span><span></span><span></span></div>
-          </div>
-        </article>
-
-        <article id="compare-uf-panel" class="panel wide" style="display:none">
-          <h2>Comparação entre UFs</h2>
-          <p class="subtle">Séries temporais das UFs selecionadas, para a doença e o indicador ativos.</p>
-          <div class="chart-toolbar">
-            <button id="download-compare-uf-png" type="button" class="download-btn secondary-download">Baixar comparação de UFs (PNG)</button>
-          </div>
-          <div id="compare-uf-chart" class="chart">
-            <div class="chart-skeleton"><span></span><span></span><span></span><span></span><span></span></div>
-          </div>
-        </article>
-
-        <article id="region-panel" class="panel wide">
-          <h2>Casos por região</h2>
-          <p class="subtle">Barras empilhadas: distribuição do indicador selecionado por macrorregião ao longo do tempo.</p>
-          <div class="chart-toolbar">
-            <button id="download-region-png" type="button" class="download-btn secondary-download">Baixar regiões (PNG)</button>
-          </div>
-          <div id="region-chart" class="chart">
-            <div class="chart-skeleton"><span></span><span></span><span></span><span></span><span></span></div>
-          </div>
-        </article>
-
-        <article class="panel">
-          <h2>Ranking de UFs</h2>
-          <p class="subtle">Ordenado pelo indicador selecionado; UFs sem notificação são omitidas.</p>
-          <div class="chart-toolbar">
-            <button id="download-uf-png" type="button" class="download-btn secondary-download">Baixar ranking UFs (PNG)</button>
-          </div>
-          <div id="ufs" class="chart uf-chart">
-            <div class="chart-skeleton chart-skeleton-h"><span></span><span></span><span></span><span></span><span></span></div>
-          </div>
-        </article>
-
-        <article class="panel">
-          <h2>Mapa das UFs</h2>
-          <p id="map-uf-status" class="subtle">carregando mapa...</p>
-          <div class="map-toolbar">
-            <button id="download-map-uf-clean" type="button" class="download-btn secondary-download">Baixar mapa UF limpo</button>
-          </div>
-          <div class="map-box">
-            <div id="map-uf" class="map"></div>
-            <div id="legend-map-uf" class="map-legend"></div>
-          </div>
-        </article>
-
-        <article class="panel wide">
-          <h2>Mapa dos municípios</h2>
-          <p id="map-mun-status" class="subtle">carregando mapa...</p>
-          <div class="map-toolbar">
-            <button id="download-map-mun-clean" type="button" class="download-btn secondary-download">Baixar mapa municipal limpo (SVG)</button>
-          </div>
-          <div class="map-box">
-            <div id="map-mun" class="map map-large"></div>
-            <div id="legend-map-mun" class="map-legend"></div>
-          </div>
-        </article>
-
-        <article class="panel wide">
-          <h2>Ranking municipal</h2>
-          <div class="table-wrap"><table id="table"></table></div>
-          <div id="table-pagination" class="table-pagination"></div>
-          <p class="table-note">* População estimada por interpolação ou extrapolação quando não havia valor exato para o município-ano.</p>
-        </article>
+          <button id="download-series-png" type="button" class="btn-text">Baixar PNG</button>
+        </div>
+        <div id="series" class="chart chart-series" role="img" aria-label="Série histórica de casos e incidência">
+          <div class="chart-skeleton"></div>
+        </div>
       </section>
-    </section>
-  </main>
 
-  <section id="lep-about-modal" class="lep-modal" aria-hidden="true">
+      <section id="compare-panel" class="block" style="display:none" aria-labelledby="h-comp">
+        <div class="block-head">
+          <div>
+            <h2 id="h-comp">Comparação entre doenças</h2>
+            <p class="caption">Mesmo local e indicador, para cada doença marcada.</p>
+          </div>
+          <button id="download-compare-png" type="button" class="btn-text">Baixar PNG</button>
+        </div>
+        <div id="compare-chart" class="chart"><div class="chart-skeleton"></div></div>
+      </section>
+
+      <section id="compare-mun-panel" class="block" style="display:none" aria-labelledby="h-comp-mun">
+        <div class="block-head">
+          <div>
+            <h2 id="h-comp-mun">Comparação entre municípios</h2>
+            <p class="caption">Doença e indicador atuais.</p>
+          </div>
+          <button id="download-compare-mun-png" type="button" class="btn-text">Baixar PNG</button>
+        </div>
+        <div id="compare-mun-chart" class="chart"><div class="chart-skeleton"></div></div>
+      </section>
+
+      <section id="compare-uf-panel" class="block" style="display:none" aria-labelledby="h-comp-uf">
+        <div class="block-head">
+          <div>
+            <h2 id="h-comp-uf">Comparação entre UFs</h2>
+            <p class="caption">Doença e indicador atuais.</p>
+          </div>
+          <button id="download-compare-uf-png" type="button" class="btn-text">Baixar PNG</button>
+        </div>
+        <div id="compare-uf-chart" class="chart"><div class="chart-skeleton"></div></div>
+      </section>
+
+      <section class="block" aria-labelledby="h-uf">
+        <div class="block-head">
+          <div>
+            <h2 id="h-uf">Por Unidade da Federação</h2>
+            <p class="caption">O ranking ignora o filtro de UF e município para mostrar o país inteiro (ou a região escolhida).</p>
+          </div>
+        </div>
+        <div class="pair">
+          <figure class="figure">
+            <figcaption class="figure-head">
+              <span id="map-uf-status" class="status">Carregando mapa…</span>
+              <button id="download-map-uf-clean" type="button" class="btn-text">Baixar SVG</button>
+            </figcaption>
+            <div class="map-box">
+              <div id="map-uf" class="map"></div>
+              <div id="legend-map-uf" class="map-legend"></div>
+            </div>
+          </figure>
+          <figure class="figure">
+            <figcaption class="figure-head">
+              <span class="status">Ranking</span>
+              <button id="download-uf-png" type="button" class="btn-text">Baixar PNG</button>
+            </figcaption>
+            <div id="ufs" class="chart uf-chart"><div class="chart-skeleton"></div></div>
+          </figure>
+        </div>
+      </section>
+
+      <section id="region-panel" class="block" aria-labelledby="h-reg">
+        <div class="block-head">
+          <div>
+            <h2 id="h-reg">Por macrorregião</h2>
+            <p id="region-caption" class="caption">Casos por ano, empilhados por região, nos anos selecionados.</p>
+          </div>
+          <button id="download-region-png" type="button" class="btn-text">Baixar PNG</button>
+        </div>
+        <div id="region-chart" class="chart"><div class="chart-skeleton"></div></div>
+      </section>
+
+      <section class="block" aria-labelledby="h-mun">
+        <div class="block-head">
+          <div>
+            <h2 id="h-mun">Por município</h2>
+            <p id="map-mun-status" class="caption">Carregando mapa…</p>
+          </div>
+          <button id="download-map-mun-clean" type="button" class="btn-text">Baixar SVG</button>
+        </div>
+        <div class="map-box">
+          <div id="map-mun" class="map map-large"></div>
+          <div id="legend-map-mun" class="map-legend"></div>
+        </div>
+
+        <div class="table-wrap"><table id="table"></table></div>
+        <div id="table-pagination" class="table-pagination"></div>
+        <p class="table-note">* População estimada por interpolação ou extrapolação, quando não havia valor exato para o município naquele ano.</p>
+      </section>
+    </main>
+  </div>
+
+  <div id="lep-about-modal" class="lep-modal" aria-hidden="true">
     <div class="lep-modal-card" role="dialog" aria-modal="true" aria-labelledby="lep-about-title">
-      <div class="lep-kicker">Sobre o painel</div>
-      <h1 id="lep-about-title">EpiBrasil — Painel Epidemiológico Brasileiro</h1>
+      <h2 id="lep-about-title">Sobre os dados e o método</h2>
       <p>
-        O EpiBrasil é um painel estático para visualização exploratória de doenças e agravos notificados,
-        com dados agregados por município, Unidade Federativa, ano e período selecionado.
+        O EpiBrasil reúne casos notificados ao SINAN, agregados por município e ano, e calcula
+        indicadores com a população do IBGE. É uma ferramenta exploratória: serve para olhar padrões
+        no tempo e no território, não para substituir os boletins oficiais de vigilância.
       </p>
 
-      <div class="lep-modal-grid">
-        <div class="lep-modal-box">
-          <h3>Fontes dos dados</h3>
-          <ul>
-            <li>Casos agregados: SINAN/DATASUS, exportados via TABNET.</li>
-            <li>População municipal: IBGE/SIDRA.</li>
-            <li>Malhas territoriais: arquivos GeoJSON de UFs e municípios.</li>
-          </ul>
-        </div>
+      <h3>Fontes</h3>
+      <ul>
+        <li>Casos: SINAN/DATASUS, exportados do TABNET por município de residência e ano.</li>
+        <li>População: estimativas municipais anuais do IBGE (SIDRA).</li>
+        <li>Malhas: limites de UFs e municípios em GeoJSON.</li>
+      </ul>
 
-        <div class="lep-modal-box">
-          <h3>Indicadores</h3>
-          <ul>
-            <li>Casos no ano ou período selecionado.</li>
-            <li>População-ano somada e população-ano média.</li>
-            <li>Incidência por 100 mil habitantes.</li>
-            <li>Municípios e UFs com notificações.</li>
-            <li>Cobertura populacional da seleção.</li>
-          </ul>
-        </div>
+      <h3>Cálculos</h3>
+      <ul>
+        <li>Casos e populações são somados entre os anos selecionados.</li>
+        <li>Incidência = casos ÷ população-ano somada × 100.000. Com vários anos, o resultado é a taxa média anual.</li>
+        <li>População média por ano = população-ano somada ÷ número de anos.</li>
+        <li>Quando falta a população de um município em um ano, ela é estimada por interpolação ou extrapolação linear e marcada com *.</li>
+      </ul>
 
-        <div class="lep-modal-box">
-          <h3>Metodologia</h3>
-          <ul>
-            <li>Os dados são agregados por município-ano.</li>
-            <li>Para múltiplos anos, casos e populações-ano são somados. A média populacional é calculada dividindo a população-ano somada pelo número de anos selecionados.</li>
-            <li>A incidência é calculada por: casos / população × 100.000.</li>
-            <li>Valores populacionais ausentes podem ser estimados por interpolação ou extrapolação.</li>
-          </ul>
-        </div>
-      </div>
-
-      <h2>Interpretação</h2>
+      <h3>Cuidados na leitura</h3>
       <p>
-        O painel é exploratório. Os resultados devem ser interpretados considerando cobertura da vigilância,
-        atraso de notificação, revisão das bases, alterações territoriais, variações diagnósticas e instabilidade
-        de taxas em municípios de pequena população.
+        As taxas variam muito em municípios pequenos. Considere também a cobertura da vigilância, o atraso
+        de notificação, revisões das bases, mudanças de critério diagnóstico e de limites territoriais.
+        Os anos mais recentes podem estar incompletos.
       </p>
 
-      <h2>Como citar</h2>
-      <div id="lep-citation" class="lep-citation">
-        Barelli, V. E. G. EpiBrasil: Painel Epidemiológico Brasileiro. Disponível em:
-        https://leprechas.github.io/epibrasil-painel/. Acesso em: dia mês ano.
-      </div>
+      <h3>Como citar</h3>
+      <p id="lep-citation" class="lep-citation">Barelli, V. E. G. EpiBrasil: painel epidemiológico brasileiro. Disponível em: https://leprechas.github.io/epibrasil-painel/. Acesso em: dia mês ano.</p>
 
       <div class="lep-modal-actions">
-        <button id="copy-citation" type="button">Copiar citação</button>
-        <button id="close-about-modal" type="button" class="secondary">Fechar</button>
+        <button id="copy-citation" type="button" class="btn-primary">Copiar citação</button>
+        <button id="close-about-modal" type="button" class="btn-quiet">Fechar</button>
       </div>
     </div>
-  </section>
+  </div>
 
-  <footer>
-    <strong>EpiBrasil — Painel Epidemiológico Brasileiro</strong><br>
-    Dados agregados: SINAN/DATASUS | População: IBGE/SIDRA | Malhas territoriais: GeoJSON<br>
-    Protótipo técnico-científico para visualização epidemiológica exploratória. Não substitui sistemas oficiais de vigilância.
+  <footer class="colophon">
+    <p>EpiBrasil, por Vitor E. G. Barelli. <a href="https://github.com/Leprechas/epibrasil-painel">Código-fonte no GitHub</a>.</p>
+    <p>Casos: SINAN/DATASUS (TABNET). População: IBGE/SIDRA. Painel exploratório, em desenvolvimento; não substitui os sistemas oficiais de vigilância.</p>
   </footer>
 
-  <script src="app.js?v=20260901"></script>
+  <script src="app.js?v=20261211"></script>
 </body>
 </html>

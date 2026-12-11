@@ -1,4 +1,4 @@
-const VERSION="20260901";
+const VERSION="20261211";
 const MANIFEST_URL=`data/manifest.json?v=${VERSION}`;
 const GEO_UF_URL=`data/ufs.geojson?v=${VERSION}`;
 const GEO_MUN_URL=`data/municipios.geojson?v=${VERSION}`;
@@ -8,6 +8,14 @@ const $=id=>document.getElementById(id);
 const fmt=new Intl.NumberFormat("pt-BR");
 const fmt1=new Intl.NumberFormat("pt-BR",{maximumFractionDigits:1});
 const fmt2=new Intl.NumberFormat("pt-BR",{maximumFractionDigits:2});
+const fmtSig=new Intl.NumberFormat("pt-BR",{maximumSignificantDigits:2});
+
+// Taxas pequenas (ex.: 0,011) não devem virar "0".
+function fmtRate(v){
+  if(!Number.isFinite(v))return "—";
+  if(v===0)return "0";
+  return Math.abs(v)<10?fmtSig.format(v):fmt1.format(v);
+}
 
 let MANIFEST=[];
 let DATA=[];
@@ -50,7 +58,23 @@ const UF_BY_PREFIX={
   "50":"MS","51":"MT","52":"GO","53":"DF"
 };
 
-const MAP_COLORS=["#fed7aa","#f97316","#ef4444","#b91c1c","#7f1d1d"];
+// Rampa sequencial de um só matiz (carmim), do mais claro ao mais escuro.
+const MAP_COLORS=["#fbd7d6","#efa4a2","#db6b69","#b63135","#7a151f"];
+const NO_DATA="#e9ecef";
+
+// Paleta categórica, ordem fixa (validada para daltonismo, pares adjacentes).
+// A cor segue a entidade, nunca a posição no ranking.
+const SERIES_LIGHT=["#b32d32","#257de0","#f2a600","#00a887","#6a4ce2","#ee7fac"];
+const SERIES_DARK=["#dc5d5b","#338ced","#d28e05","#00a888","#9887ef","#e24d8b"];
+
+const UF_PLACE={
+  AC:"no Acre",AL:"em Alagoas",AP:"no Amapá",AM:"no Amazonas",BA:"na Bahia",CE:"no Ceará",
+  DF:"no Distrito Federal",ES:"no Espírito Santo",GO:"em Goiás",MA:"no Maranhão",MT:"em Mato Grosso",
+  MS:"em Mato Grosso do Sul",MG:"em Minas Gerais",PA:"no Pará",PB:"na Paraíba",PR:"no Paraná",
+  PE:"em Pernambuco",PI:"no Piauí",RJ:"no Rio de Janeiro",RN:"no Rio Grande do Norte",
+  RS:"no Rio Grande do Sul",RO:"em Rondônia",RR:"em Roraima",SC:"em Santa Catarina",
+  SP:"em São Paulo",SE:"em Sergipe",TO:"no Tocantins"
+};
 
 // ── Utilities ──
 
@@ -103,19 +127,7 @@ function toggleTheme(){
   const next=current==="dark"?"light":"dark";
   document.documentElement.setAttribute("data-theme",next);
   localStorage.setItem("epibrasil-theme",next);
-  replotTheme();
-}
-
-function replotTheme(){
-  if(typeof Plotly==="undefined")return;
-  const t=getPlotlyTheme();
-  const base={plot_bgcolor:t.bg,paper_bgcolor:t.paper,font:{color:t.font},"xaxis.color":t.font,"xaxis.gridcolor":t.grid,"yaxis.color":t.font,"yaxis.gridcolor":t.grid};
-  try{Plotly.relayout("series",{...base,"yaxis2.color":t.font,"legend.font.color":t.font});}catch(e){}
-  try{Plotly.relayout("ufs",base);}catch(e){}
-  try{Plotly.relayout("compare-chart",{...base,"legend.font.color":t.font});}catch(e){}
-  try{Plotly.relayout("region-chart",{...base,"legend.font.color":t.font});}catch(e){}
-  try{Plotly.relayout("compare-mun-chart",{...base,"legend.font.color":t.font});}catch(e){}
-  try{Plotly.relayout("compare-uf-chart",{...base,"legend.font.color":t.font});}catch(e){}
+  if(DATA.length)refresh();
 }
 
 initTheme();
@@ -513,7 +525,7 @@ async function loadDisease(code){
   }
 
   showLoading();
-  $("row-count").textContent="carregando "+item.doenca+"...";
+  $("row-count").textContent="Carregando "+item.doenca+"…";
 
   try{
     const res=await fetch(item.arquivo+`?v=${VERSION}`,{signal:fetchController.signal});
@@ -526,8 +538,7 @@ async function loadDisease(code){
     CACHE[code]=DATA;
 
     const totalLinhas=MANIFEST.reduce((a,b)=>a+(Number(b.linhas)||0),0);
-    $("row-count").textContent=`${fmt.format(DATA.length)} linhas nesta doença | ${fmt.format(totalLinhas)} linhas no total | ${fmt.format(POP_MAP.size)} populações carregadas`;
-    toast(`${item.doenca} carregada: ${fmt.format(DATA.length)} registros`,"success",2500);
+    $("row-count").textContent=`Base: ${fmt.format(DATA.length)} registros município-ano desta doença, de ${fmt.format(totalLinhas)} no total. População disponível para ${fmt.format(POP_MAP.size)} pares município-ano.`;
     return true;
   }catch(e){
     if(e.name==="AbortError")return false;
@@ -640,7 +651,7 @@ function setupFilters(){
   }
   $("year").innerHTML=years.map(y=>{
     const cov=yearCoverage.get(y)||0;
-    const badge=cov<0.8?` ⚠ ${Math.round(cov*100)}%`:"";
+    const badge=cov<0.8?` (${Math.round(cov*100)}% dos municípios)`:"";
     return `<option value="${y}" ${cov<0.8?'class="low-coverage"':''}>${y}${badge}</option>`;
   }).join("");
 
@@ -736,7 +747,7 @@ function makeBreaks(values,method){
 
 function colorFromBreaks(v,breaks){
   v=Number(v);
-  if(!Number.isFinite(v)||v<=0||!breaks)return "#f1f5f9";
+  if(!Number.isFinite(v)||v<=0||!breaks)return NO_DATA;
   if(v<=breaks[0])return MAP_COLORS[0];
   if(v<=breaks[1])return MAP_COLORS[1];
   if(v<=breaks[2])return MAP_COLORS[2];
@@ -764,30 +775,29 @@ function colorForMap(v,kind){
 
 function legendHTML(title,breaksObj){
   const method=$("map-class")?.selectedOptions?.[0]?.textContent||"Intervalos iguais";
-  const ind=indicatorLabel();
+  const ind=$("indicator")?.value==="casos"?"Casos no período":"Incidência por 100 mil hab.";
+  const fmtB=$("indicator")?.value==="casos"?fmt:{format:fmtRate};
 
   if(!breaksObj||!breaksObj.breaks){
     return `
-      <strong>${title}</strong>
-      <div style="margin-bottom:6px;color:var(--muted)">${ind}</div>
-      <div class="legend-row"><span class="legend-swatch" style="background:#f1f5f9"></span><span>Sem notificação</span></div>
+      <strong>${ind}</strong>
+      <div class="legend-row"><span class="legend-swatch" style="background:${NO_DATA}"></span><span>Sem notificação</span></div>
     `;
   }
 
   const b=breaksObj.breaks;
   const rows=[
-    {label:`${fmt1.format(b[3])} – ${fmt1.format(b[4])}`,color:MAP_COLORS[4]},
-    {label:`${fmt1.format(b[2])} – ${fmt1.format(b[3])}`,color:MAP_COLORS[3]},
-    {label:`${fmt1.format(b[1])} – ${fmt1.format(b[2])}`,color:MAP_COLORS[2]},
-    {label:`${fmt1.format(b[0])} – ${fmt1.format(b[1])}`,color:MAP_COLORS[1]},
-    {label:`> 0 – ${fmt1.format(b[0])}`,color:MAP_COLORS[0]},
-    {label:"Sem notificação",color:"#f1f5f9"}
+    {label:`${fmtB.format(b[3])} a ${fmtB.format(b[4])}`,color:MAP_COLORS[4]},
+    {label:`${fmtB.format(b[2])} a ${fmtB.format(b[3])}`,color:MAP_COLORS[3]},
+    {label:`${fmtB.format(b[1])} a ${fmtB.format(b[2])}`,color:MAP_COLORS[2]},
+    {label:`${fmtB.format(b[0])} a ${fmtB.format(b[1])}`,color:MAP_COLORS[1]},
+    {label:`até ${fmtB.format(b[0])}`,color:MAP_COLORS[0]},
+    {label:"Sem notificação",color:NO_DATA}
   ];
 
   return `
-    <strong>${title}</strong>
-    <div style="margin-bottom:6px;color:var(--muted)">${ind}</div>
-    <div style="margin-bottom:6px;color:var(--muted)">Classificação: ${method}</div>
+    <strong>${ind}</strong>
+    <div class="legend-meta">${method}</div>
     ${rows.map(r=>`
       <div class="legend-row">
         <span class="legend-swatch" style="background:${r.color}"></span>
@@ -805,21 +815,103 @@ function updateLegends(){
 // ── Map rendering ──
 
 function getPlotlyTheme(){
+  const cs=getComputedStyle(document.documentElement);
+  const v=(n,f)=>cs.getPropertyValue(n).trim()||f;
   const dark=document.documentElement.getAttribute("data-theme")==="dark";
   return {
-    bg:dark?"#1e293b":"#fff",
-    paper:dark?"#1e293b":"#fff",
-    font:dark?"#e2e8f0":"#111827",
-    grid:dark?"#334155":"#e5e7eb"
+    dark,
+    bg:v("--page","#ffffff"),
+    paper:v("--page","#ffffff"),
+    ink:v("--ink","#1b2430"),
+    font:v("--ink-2","#566170"),
+    grid:v("--line","#dde2e8"),
+    axis:v("--line-strong","#c3cad3"),
+    data:v("--data","#b32d32"),
+    muted:dark?"#3a424d":"#d3d8de",
+    other:dark?"#808a97":"#8a94a0",
+    series:dark?SERIES_DARK:SERIES_LIGHT,
+    family:'"Source Sans 3", system-ui, -apple-system, "Segoe UI", sans-serif'
   };
 }
 
 function baseChartLayout(theme){
-  return {plot_bgcolor:theme.bg,paper_bgcolor:theme.paper,font:{color:theme.font}};
+  return {
+    plot_bgcolor:theme.bg,
+    paper_bgcolor:theme.paper,
+    font:{color:theme.font,family:theme.family,size:13},
+    hoverlabel:{bgcolor:theme.ink,bordercolor:theme.ink,font:{color:theme.bg,family:theme.family,size:13}},
+    bargap:.3,
+    separators:",."
+  };
+}
+
+function axisStyle(theme,extra={}){
+  return {
+    color:theme.font,
+    gridcolor:theme.grid,
+    linecolor:theme.axis,
+    zeroline:false,
+    ticks:"",
+    automargin:true,
+    title:{font:{size:13,color:theme.font}},
+    ...extra,
+    ...(extra.title&&typeof extra.title==="string"?{title:{text:extra.title,font:{size:13,color:theme.font},standoff:10}}:{})
+  };
 }
 
 function baseLegend(theme){
-  return {orientation:"h",y:1.12,font:{color:theme.font}};
+  return {orientation:"h",x:0,xanchor:"left",y:1.02,yanchor:"bottom",font:{color:theme.ink,size:13}};
+}
+
+// Cor fixa por posição na seleção; além de 6 séries, as demais ficam em cinza.
+function seriesColor(theme,i){
+  return i<theme.series.length?theme.series[i]:theme.other;
+}
+
+function placeLabel(){
+  const mun=$("mun")?.value.trim();
+  const uf=$("uf")?.value;
+  const region=$("region")?.value;
+  if(mun){
+    const r=DATA.find(x=>x.municipio===mun);
+    return `em ${mun}${r?.uf?` (${r.uf})`:""}`;
+  }
+  if(uf)return UF_PLACE[uf]||`em ${uf}`;
+  if(region)return `na região ${region}`;
+  return "no Brasil";
+}
+
+function plural(n,one,many){return n===1?one:many;}
+
+function renderReadout(total,nYears){
+  const yl=yearsLabel();
+  const period=yl==="Todos"?"todos os anos":yl;
+  $("readout-title").textContent=`${diseaseLabel()} ${placeLabel()}, ${period}`;
+
+  const casos=total.casos||0;
+  const muns=total.municipios_com_notificacao||0;
+  const ufs=total.ufs_com_notificacao||0;
+  const inc=total.incidencia_100mil;
+  const hasMun=!!$("mun")?.value.trim();
+  const hasUF=!!$("uf")?.value;
+
+  let html;
+  if(casos===0){
+    html="Nenhum caso notificado neste recorte.";
+  }else{
+    html=`<b>${fmt.format(casos)}</b> ${plural(casos,"caso notificado","casos notificados")}`;
+    if(!hasMun){
+      html+=` em <b>${fmt.format(muns)}</b> ${plural(muns,"município","municípios")}`;
+      if(!hasUF)html+=` de <b>${fmt.format(ufs)}</b> ${plural(ufs,"UF","UFs")}`;
+    }
+    html+=".";
+    if(Number.isFinite(inc)){
+      html+=nYears>1
+        ?` Taxa média de <b>${fmtRate(inc)}</b> casos por 100 mil habitantes ao ano.`
+        :` Incidência de <b>${fmtRate(inc)}</b> por 100 mil habitantes.`;
+    }
+  }
+  $("readout-text").innerHTML=html;
 }
 
 function initMaps(){
@@ -867,7 +959,7 @@ async function renderMaps(ufRows,munRows,gen){
         const sigla=getUFCode(f);
         const r=byUF.get(sigla);
         const v=r?Number(r[ind]||0):0;
-        return{color:"#64748b",weight:.8,fillColor:colorForMap(v,"uf"),fillOpacity:r&&v>0?.78:.08};
+        return{color:"#8a94a0",weight:.8,fillColor:colorForMap(v,"uf"),fillOpacity:r&&v>0?.88:.35};
       },
       onEachFeature:(f,l)=>{
         const p=f.properties||{};
@@ -875,7 +967,7 @@ async function renderMaps(ufRows,munRows,gen){
         const r=byUF.get(sigla);
         const nome=p.NOME_UF||sigla;
         if(r){
-          l.bindPopup(`<strong>${escapeHtml(nome)} (${sigla})</strong><br>Casos no período: ${fmt.format(r.casos||0)}<br>População-ano: ${r.populacao?fmt.format(r.populacao):"—"}${r.populacao_estimada?" *":""}<br>Incidência: ${Number.isFinite(r.incidencia_100mil)?fmt1.format(r.incidencia_100mil):"—"}<br>Municípios com notificações: ${fmt.format(r.municipios_com_notificacao||0)}`);
+          l.bindPopup(`<strong>${escapeHtml(nome)} (${sigla})</strong><br>Casos no período: ${fmt.format(r.casos||0)}<br>População-ano: ${r.populacao?fmt.format(r.populacao):"—"}${r.populacao_estimada?" *":""}<br>Incidência por 100 mil: ${fmtRate(r.incidencia_100mil)}<br>Municípios com notificações: ${fmt.format(r.municipios_com_notificacao||0)}`);
         }else{
           l.bindPopup(`<strong>${escapeHtml(nome)} (${sigla})</strong><br>Sem notificação no filtro`);
         }
@@ -883,7 +975,7 @@ async function renderMaps(ufRows,munRows,gen){
     }).addTo(MAP_UF);
 
     try{MAP_UF.fitBounds(LAYER_UF.getBounds(),{padding:[15,15]});}catch(e){}
-    $("map-uf-status").textContent="Mapa das UFs carregado";
+    $("map-uf-status").textContent=ind==="casos"?"Casos no período, por UF":"Incidência por 100 mil hab., por UF";
   }else{
     $("map-uf-status").textContent="data/ufs.geojson não encontrado";
   }
@@ -899,20 +991,20 @@ async function renderMaps(ufRows,munRows,gen){
         const code=getMunCode(f);
         const r=byCode.get(code);
         const v=r?Number(r[ind]||0):0;
-        return{color:"#94a3b8",weight:.35,fillColor:colorForMap(v,"mun"),fillOpacity:r&&v>0?.78:.04};
+        return{color:"#a7afb9",weight:.3,fillColor:colorForMap(v,"mun"),fillOpacity:r&&v>0?.88:.12};
       },
       onEachFeature:(f,l)=>{
         const code=getMunCode(f);
         const r=byCode.get(code);
         const name=(f.properties&&f.properties.name)||r?.municipio||code;
         if(r){
-          l.bindPopup(`<strong>${escapeHtml(name)} - ${r.uf}</strong><br>Casos no período: ${fmt.format(r.casos||0)}<br>População-ano: ${r.populacao?fmt.format(r.populacao):"—"}${r.populacao_estimada?" *":""}<br>Incidência: ${Number.isFinite(r.incidencia_100mil)?fmt1.format(r.incidencia_100mil):"—"}`);
+          l.bindPopup(`<strong>${escapeHtml(name)} (${r.uf})</strong><br>Casos no período: ${fmt.format(r.casos||0)}<br>População-ano: ${r.populacao?fmt.format(r.populacao):"—"}${r.populacao_estimada?" *":""}<br>Incidência por 100 mil: ${fmtRate(r.incidencia_100mil)}`);
         }
       }
     }).addTo(MAP_MUN);
 
     try{MAP_MUN.fitBounds(LAYER_MUN.getBounds(),{padding:[15,15]});}catch(e){}
-    $("map-mun-status").textContent="Mapa municipal carregado";
+    $("map-mun-status").textContent="Clique em um município para ver os valores. Em cinza, municípios sem notificação no recorte.";
   }else{
     $("map-mun-status").textContent="data/municipios.geojson não encontrado";
   }
@@ -966,7 +1058,6 @@ async function refresh(){
   const rows=filtered();
   const total=group(rows,[])[0]||{casos:0,populacao:null,incidencia_100mil:null,municipios_com_notificacao:0,ufs_com_notificacao:0,pop_cobertura:null};
 
-  $("card-casos").textContent=fmt.format(total.casos||0);
   $("card-pop").textContent=total.populacao?fmt.format(total.populacao)+(total.populacao_estimada?" *":""):"—";
 
   const nYears=selectedYears().length||new Set(rows.map(r=>r.ano).filter(Number.isFinite)).size||1;
@@ -975,16 +1066,14 @@ async function refresh(){
     $("card-pop-media").textContent=popMedia?fmt.format(Math.round(popMedia))+(total.populacao_estimada?" *":""):"—";
   }
 
-  $("card-inc").textContent=Number.isFinite(total.incidencia_100mil)?fmt1.format(total.incidencia_100mil):"—";
-  $("card-muns").textContent=fmt.format(total.municipios_com_notificacao||0);
-  $("card-periodo").textContent=yearsLabel();
-  $("card-ufs").textContent=fmt.format(total.ufs_com_notificacao||0);
+  $("card-periodo").textContent=yearsLabel()==="Todos"?"Todos os anos":yearsLabel();
+  renderReadout(total,nYears);
   $("card-cobertura").textContent=Number.isFinite(total.pop_cobertura)?`${fmt1.format(total.pop_cobertura)}%`:"—";
 
   const ser=group(rows,["ano"]).sort((a,b)=>a.ano-b.ano);
   $("card-tendencia").textContent=computeTrend(ser);
 
-  renderSeriesChart(ser);
+  renderSeriesChart();
   renderUFRanking();
   renderRegionStackedChart(rows);
 
@@ -1022,40 +1111,57 @@ const debouncedRefresh=debounce(()=>refresh(),300);
 
 // ── Charts ──
 
-function renderSeriesChart(ser){
+function renderSeriesChart(){
   const el=$("series");
 
   if(typeof Plotly==="undefined"){
-    el.innerHTML="<p class='subtle'>Plotly não carregou. Verifique a conexão ou a linha do script no index.html.</p>";
+    el.innerHTML="<p class='caption'>O Plotly não carregou. Verifique a conexão.</p>";
     return;
   }
 
   const theme=getPlotlyTheme();
+  // Série completa do local escolhido; os anos selecionados ficam em destaque.
+  const all=group(filtered(true),["ano"]).sort((a,b)=>a.ano-b.ano);
+  const sel=new Set(selectedYears());
+  const isSel=a=>sel.size===0||sel.has(a);
+  const x=all.map(r=>String(r.ano));
+  const inc=all.map(r=>Number.isFinite(r.incidencia_100mil)?r.incidencia_100mil:null);
 
-  Plotly.newPlot("series",[
+  const traces=[
     {
-      x:ser.map(r=>String(r.ano)),
-      y:ser.map(r=>r.casos),
+      x,
+      y:all.map(r=>r.casos),
       type:"bar",
       name:"Casos",
-      hovertemplate:"Ano: %{x}<br>Casos: %{y}<extra></extra>"
+      marker:{color:all.map(r=>isSel(r.ano)?theme.data:theme.muted)},
+      hovertemplate:"%{y:,} casos<extra></extra>",
+      xaxis:"x",yaxis:"y"
     },
     {
-      x:ser.map(r=>String(r.ano)),
-      y:ser.map(r=>Number.isFinite(r.incidencia_100mil)?r.incidencia_100mil:null),
+      x,
+      y:inc,
       type:"scatter",
       mode:"lines+markers",
-      name:"Incidência / 100 mil",
-      yaxis:"y2",
-      hovertemplate:"Ano: %{x}<br>Incidência: %{y:.1f}<extra></extra>"
+      name:"Incidência",
+      line:{color:theme.data,width:2},
+      marker:{size:7,color:all.map(r=>isSel(r.ano)?theme.data:theme.bg),line:{color:theme.data,width:1.5}},
+      connectgaps:false,
+      hovertemplate:"%{y:.3~g} por 100 mil<extra></extra>",
+      xaxis:"x",yaxis:"y2"
     }
-  ],{
-    margin:{t:20,r:70,b:45,l:60},
-    yaxis:{title:"Casos/Ano",color:theme.font,gridcolor:theme.grid},
-    yaxis2:{title:"Incidência",overlaying:"y",side:"right",showgrid:false,color:theme.font},
-    xaxis:{title:"Ano",type:"category",color:theme.font,gridcolor:theme.grid},
-    legend:baseLegend(theme),
-    ...baseChartLayout(theme)
+  ];
+
+  const annot=(text,y)=>({text,xref:"paper",yref:"paper",x:0,y,xanchor:"left",yanchor:"bottom",showarrow:false,font:{size:13.5,color:theme.ink,family:theme.family}});
+
+  Plotly.newPlot("series",traces,{
+    ...baseChartLayout(theme),
+    margin:{t:28,r:12,b:36,l:56},
+    showlegend:false,
+    hovermode:"x unified",
+    xaxis:axisStyle(theme,{type:"category",showgrid:false,anchor:"y2"}),
+    yaxis:axisStyle(theme,{domain:[.42,.93],rangemode:"tozero",tickformat:",~r"}),
+    yaxis2:axisStyle(theme,{domain:[0,.27],rangemode:"tozero",nticks:3,tickformat:",~r"}),
+    annotations:[annot("Casos notificados por ano",.95),annot("Incidência por 100 mil habitantes",.29)]
   },{responsive:true,displayModeBar:false});
 }
 
@@ -1064,7 +1170,7 @@ function renderUFRanking(){
   const ind=$("indicator").value;
 
   if(typeof Plotly==="undefined"){
-    el.innerHTML="<p class='subtle'>Plotly não carregou.</p>";
+    el.innerHTML="<p class='caption'>O Plotly não carregou.</p>";
     return;
   }
 
@@ -1074,21 +1180,28 @@ function renderUFRanking(){
     .filter(r=>r.uf&&(r[ind]||0)>0)
     .sort((a,b)=>(b[ind]??-Infinity)-(a[ind]??-Infinity));
 
+  const height=Math.max(220,Math.min(680,ufRank.length*22+60));
+  el.style.height=height+"px";
+  const chosen=$("uf").value;
+
   Plotly.newPlot("ufs",[{
     x:ufRank.map(r=>r[ind]),
     y:ufRank.map(r=>r.uf),
     type:"bar",
     orientation:"h",
-    text:ufRank.map(r=>ind==="casos"?fmt.format(r[ind]||0):fmt1.format(r[ind]||0)),
-    textposition:"inside",
-    insidetextanchor:"end",
-    hovertemplate:"<b>%{y}</b><br>Valor: %{x}<extra></extra>"
+    marker:{color:ufRank.map(r=>!chosen||r.uf===chosen?theme.data:theme.muted)},
+    text:ufRank.map(r=>ind==="casos"?fmt.format(r[ind]||0):fmtRate(r[ind])),
+    textposition:"outside",
+    textfont:{color:theme.ink,size:12.5},
+    cliponaxis:false,
+    hovertemplate:"<b>%{y}</b>: %{text}<extra></extra>"
   }],{
-    margin:{t:20,r:30,b:50,l:60},
-    height:520,
-    xaxis:{title:ind==="casos"?"Casos no período":"Incidência / 100 mil",color:theme.font,gridcolor:theme.grid},
-    yaxis:{automargin:true,categoryorder:"total ascending",color:theme.font},
-    ...baseChartLayout(theme)
+    ...baseChartLayout(theme),
+    height,
+    bargap:.25,
+    margin:{t:4,r:56,b:28,l:36},
+    xaxis:axisStyle(theme,{rangemode:"tozero",tickformat:",~r"}),
+    yaxis:axisStyle(theme,{categoryorder:"total ascending",showgrid:false})
   },{responsive:true,displayModeBar:false});
 }
 
@@ -1104,7 +1217,7 @@ function renderRegionStackedChart(rows){
 
   const theme=getPlotlyTheme();
   const ind=$("indicator").value;
-  const regionColors={"Norte":"#0ea5e9","Nordeste":"#f97316","Centro-Oeste":"#a855f7","Sudeste":"#22c55e","Sul":"#ef4444"};
+  const regionColors=Object.fromEntries(Object.keys(REGIONS).map((reg,i)=>[reg,theme.series[i]]));
 
   const rowsWithRegion=rows.map(r=>({...r,region:lepRegionOfUF(r.uf)})).filter(r=>r.region);
   const grouped=group(rowsWithRegion,["ano","region"]);
@@ -1114,22 +1227,29 @@ function renderRegionStackedChart(rows){
   if(years.length<2){panel.style.display="none";return;}
 
   panel.style.display="";
+  const cap=$("region-caption");
+  if(cap)cap.textContent=ind==="casos"
+    ?"Casos por ano, empilhados por região, nos anos selecionados."
+    :"Incidência por 100 mil hab. em cada região, lado a lado (taxas não se somam).";
   const traces=Object.keys(REGIONS).map(reg=>({
     x:years.map(String),
     y:years.map(y=>byKey.get(`${y}|${reg}`)?.[ind]||0),
     name:reg,
     type:"bar",
-    marker:{color:regionColors[reg]||"#999"},
-    hovertemplate:`<b>${reg}</b><br>Ano: %{x}<br>${ind==="casos"?"Casos":"Incidência"}: %{y}<extra></extra>`
+    marker:{color:regionColors[reg],line:{color:theme.bg,width:1}},
+    hovertemplate:`${reg}: %{y:,.4~g}<extra></extra>`
   }));
 
   Plotly.newPlot("region-chart",traces,{
-    barmode:"stack",
-    margin:{t:20,r:30,b:45,l:70},
-    xaxis:{title:"Ano",type:"category",color:theme.font,gridcolor:theme.grid},
-    yaxis:{title:ind==="casos"?"Casos":"Incidência / 100 mil",color:theme.font,gridcolor:theme.grid},
-    legend:baseLegend(theme),
-    ...baseChartLayout(theme)
+    ...baseChartLayout(theme),
+    // Taxas não se somam: com incidência, as barras ficam lado a lado.
+    barmode:ind==="casos"?"stack":"group",
+    bargroupgap:.08,
+    hovermode:"x unified",
+    margin:{t:36,r:12,b:36,l:56},
+    xaxis:axisStyle(theme,{type:"category",showgrid:false}),
+    yaxis:axisStyle(theme,{title:ind==="casos"?"Casos":"Incidência por 100 mil",rangemode:"tozero",tickformat:",~r"}),
+    legend:{...baseLegend(theme),traceorder:"normal"}
   },{responsive:true,displayModeBar:false});
 }
 
@@ -1151,18 +1271,18 @@ function renderTablePage(){
   const start=TABLE_PAGE*TABLE_PAGE_SIZE;
   const page=TABLE_ALL_ROWS.slice(start,start+TABLE_PAGE_SIZE);
 
-  $("table").innerHTML="<thead><tr><th scope=\"col\">#</th><th scope=\"col\">UF</th><th scope=\"col\">Código</th><th scope=\"col\">Município</th><th scope=\"col\">Casos no período</th><th scope=\"col\">População-ano somada</th><th scope=\"col\">Incidência</th><th scope=\"col\">Pop. estimada</th></tr></thead><tbody>"+
-    page.map((r,i)=>`<tr><td>${start+i+1}</td><td>${r.uf}</td><td>${r.cod_mun6}</td><td>${escapeHtml(r.municipio)}</td><td>${fmt.format(r.casos||0)}</td><td>${r.populacao?fmt.format(r.populacao)+(r.populacao_estimada?" *":""):"—"}</td><td>${Number.isFinite(r.incidencia_100mil)?fmt1.format(r.incidencia_100mil):"—"}</td><td>${r.populacao_estimada?"Sim":"Não"}</td></tr>`).join("")+
+  $("table").innerHTML="<thead><tr><th scope=\"col\">#</th><th scope=\"col\">UF</th><th scope=\"col\">Código</th><th scope=\"col\">Município</th><th scope=\"col\">Casos</th><th scope=\"col\">População-ano</th><th scope=\"col\">Por 100 mil</th><th scope=\"col\">Pop. estimada</th></tr></thead><tbody>"+
+    page.map((r,i)=>`<tr><td>${start+i+1}</td><td>${r.uf}</td><td>${r.cod_mun6}</td><td>${escapeHtml(r.municipio)}</td><td>${fmt.format(r.casos||0)}</td><td>${r.populacao?fmt.format(r.populacao)+(r.populacao_estimada?" *":""):"—"}</td><td>${fmtRate(r.incidencia_100mil)}</td><td>${r.populacao_estimada?"Sim":"Não"}</td></tr>`).join("")+
     "</tbody>";
 
   const pag=$("table-pagination");
   if(pag){
     pag.innerHTML=`
-      <button id="page-first" type="button" class="secondary mini" ${TABLE_PAGE===0?"disabled":""}>&#171;</button>
-      <button id="page-prev" type="button" class="secondary mini" ${TABLE_PAGE===0?"disabled":""}>&#8249; Anterior</button>
-      <span class="page-info">Página ${TABLE_PAGE+1} de ${totalPages} (${fmt.format(total)} municípios)</span>
-      <button id="page-next" type="button" class="secondary mini" ${TABLE_PAGE>=totalPages-1?"disabled":""}>Próxima &#8250;</button>
-      <button id="page-last" type="button" class="secondary mini" ${TABLE_PAGE>=totalPages-1?"disabled":""}>&#187;</button>
+      <span class="page-info">${fmt.format(total)} ${plural(total,"município","municípios")}, página ${TABLE_PAGE+1} de ${totalPages}</span>
+      <button id="page-first" type="button" class="btn-quiet" ${TABLE_PAGE===0?"disabled":""}>Primeira</button>
+      <button id="page-prev" type="button" class="btn-quiet" ${TABLE_PAGE===0?"disabled":""}>Anterior</button>
+      <button id="page-next" type="button" class="btn-quiet" ${TABLE_PAGE>=totalPages-1?"disabled":""}>Próxima</button>
+      <button id="page-last" type="button" class="btn-quiet" ${TABLE_PAGE>=totalPages-1?"disabled":""}>Última</button>
     `;
     $("page-first").onclick=()=>{TABLE_PAGE=0;renderTablePage();};
     $("page-prev").onclick=()=>{TABLE_PAGE--;renderTablePage();};
@@ -1217,7 +1337,6 @@ function renderComparisonChart(comparisons){
   const theme=getPlotlyTheme();
   const ind=$("indicator").value;
   const mainName=diseaseLabel();
-  const colors=["#0ea5e9","#f97316","#22c55e","#a855f7","#ef4444","#eab308"];
 
   const region=$("region").value;
   const uf=$("uf").value;
@@ -1235,7 +1354,7 @@ function renderComparisonChart(comparisons){
     y:mainSer.map(r=>r[ind]||0),
     type:"scatter",mode:"lines+markers",
     name:mainName,
-    line:{color:colors[0],width:3}
+    line:{color:seriesColor(theme,0),width:2.5},marker:{size:6}
   }];
 
   comparisons.forEach((comp,i)=>{
@@ -1250,16 +1369,17 @@ function renderComparisonChart(comparisons){
       y:ser.map(r=>r[ind]||0),
       type:"scatter",mode:"lines+markers",
       name:comp.name,
-      line:{color:colors[(i+1)%colors.length],width:2}
+      line:{color:seriesColor(theme,i+1),width:2},marker:{size:6}
     });
   });
 
   Plotly.newPlot("compare-chart",traces,{
-    margin:{t:20,r:30,b:45,l:60},
-    xaxis:{title:"Ano",type:"category",color:theme.font,gridcolor:theme.grid},
-    yaxis:{title:indicatorLabel(),color:theme.font,gridcolor:theme.grid},
-    legend:baseLegend(theme),
-    ...baseChartLayout(theme)
+    ...baseChartLayout(theme),
+    hovermode:"x unified",
+    margin:{t:36,r:12,b:36,l:56},
+    xaxis:axisStyle(theme,{type:"category",showgrid:false}),
+    yaxis:axisStyle(theme,{title:indicatorLabel(),rangemode:"tozero",tickformat:",~r"}),
+    legend:baseLegend(theme)
   },{responsive:true,displayModeBar:false});
 }
 
@@ -1281,7 +1401,6 @@ function renderMunComparisonChart(){
 
   const theme=getPlotlyTheme();
   const ind=$("indicator").value;
-  const colors=["#0ea5e9","#f97316","#22c55e","#a855f7","#ef4444","#eab308"];
 
   const traces=codes.map((code,i)=>{
     const rows=DATA.filter(r=>r.cod_mun6===code);
@@ -1292,16 +1411,17 @@ function renderMunComparisonChart(){
       y:ser.map(r=>r[ind]||0),
       type:"scatter",mode:"lines+markers",
       name:label,
-      line:{color:colors[i%colors.length],width:2.5}
+      line:{color:seriesColor(theme,i),width:2},marker:{size:6}
     };
   });
 
   Plotly.newPlot("compare-mun-chart",traces,{
-    margin:{t:20,r:30,b:45,l:60},
-    xaxis:{title:"Ano",type:"category",color:theme.font,gridcolor:theme.grid},
-    yaxis:{title:indicatorLabel(),color:theme.font,gridcolor:theme.grid},
-    legend:baseLegend(theme),
-    ...baseChartLayout(theme)
+    ...baseChartLayout(theme),
+    hovermode:"x unified",
+    margin:{t:36,r:12,b:36,l:56},
+    xaxis:axisStyle(theme,{type:"category",showgrid:false}),
+    yaxis:axisStyle(theme,{title:indicatorLabel(),rangemode:"tozero",tickformat:",~r"}),
+    legend:baseLegend(theme)
   },{responsive:true,displayModeBar:false});
 }
 
@@ -1323,7 +1443,6 @@ function renderUFComparisonChart(){
 
   const theme=getPlotlyTheme();
   const ind=$("indicator").value;
-  const colors=["#0ea5e9","#f97316","#22c55e","#a855f7","#ef4444","#eab308"];
 
   const traces=ufs.map((uf,i)=>{
     const rows=DATA.filter(r=>r.uf===uf);
@@ -1333,16 +1452,17 @@ function renderUFComparisonChart(){
       y:ser.map(r=>r[ind]||0),
       type:"scatter",mode:"lines+markers",
       name:uf,
-      line:{color:colors[i%colors.length],width:2.5}
+      line:{color:seriesColor(theme,i),width:2},marker:{size:6}
     };
   });
 
   Plotly.newPlot("compare-uf-chart",traces,{
-    margin:{t:20,r:30,b:45,l:60},
-    xaxis:{title:"Ano",type:"category",color:theme.font,gridcolor:theme.grid},
-    yaxis:{title:indicatorLabel(),color:theme.font,gridcolor:theme.grid},
-    legend:baseLegend(theme),
-    ...baseChartLayout(theme)
+    ...baseChartLayout(theme),
+    hovermode:"x unified",
+    margin:{t:36,r:12,b:36,l:56},
+    xaxis:axisStyle(theme,{type:"category",showgrid:false}),
+    yaxis:axisStyle(theme,{title:indicatorLabel(),rangemode:"tozero",tickformat:",~r"}),
+    legend:baseLegend(theme)
   },{responsive:true,displayModeBar:false});
 }
 
@@ -1363,12 +1483,12 @@ function downloadPlotlyChart(divId,label,title){
   document.body.appendChild(clone);
 
   const exportLayout=JSON.parse(JSON.stringify(src.layout||{}));
-  exportLayout.title={text:title,font:{size:18,color:theme.font,family:"Arial, sans-serif"},x:0.02,xanchor:"left"};
+  exportLayout.title={text:title,font:{size:18,color:theme.ink,family:theme.family},x:0.02,xanchor:"left"};
   exportLayout.margin={t:60,r:(exportLayout.margin||{}).r||70,b:90,l:(exportLayout.margin||{}).l||60};
-  exportLayout.legend={orientation:"h",y:-0.06,x:0,xanchor:"left",font:{color:theme.font}};
+  exportLayout.legend={orientation:"h",y:-0.06,x:0,xanchor:"left",yanchor:"top",font:{color:theme.ink,family:theme.family}};
   exportLayout.plot_bgcolor=theme.bg;
   exportLayout.paper_bgcolor=theme.paper;
-  exportLayout.font={color:theme.font};
+  exportLayout.font={color:theme.font,family:theme.family};
 
   Plotly.newPlot(clone,JSON.parse(JSON.stringify(src.data)),exportLayout,{staticPlot:true})
     .then(()=>Plotly.toImage(clone,{format:"png",width:1200,height:700}))
@@ -1511,45 +1631,45 @@ function buildCleanMapSVG(kind){
     const row=byKey.get(key);
     const value=row?Number(row[ind]||0):0;
     const fill=colorFromBreaks(value,breaks);
-    const stroke=isUF?"#475569":"#94a3b8";
+    const stroke=isUF?"#8a94a0":"#a7afb9";
     const strokeWidth=isUF?"1.4":".35";
     return `<path d="${pathFromFeature(f)}" fill="${fill}" stroke="${stroke}" stroke-width="${strokeWidth}"/>`;
   }).join("\n");
 
-  const title=`${diseaseLabel()} — ${indicatorLabel()}`;
-  const subtitle=`${isUF?"Mapa das UFs":"Mapa municipal"} | ${yearsLabel()} | Fonte: SINAN/DATASUS; população: IBGE/SIDRA`;
+  const title=`${diseaseLabel()} ${placeLabel()}: ${indicatorLabel()==="Casos"?"casos notificados":"incidência por 100 mil hab."}`;
+  const subtitle=`${isUF?"Por UF":"Por município"}, ${yearsLabel()==="Todos"?"todos os anos":yearsLabel()}. Fonte: SINAN/DATASUS; população: IBGE/SIDRA.`;
   const methodLabel=$("map-class")?.selectedOptions?.[0]?.textContent||"Intervalos iguais";
 
   let legend="";
   if(breaks){
     const legendRows=[
-      {label:`${fmt1.format(breaks[3])} – ${fmt1.format(breaks[4])}`,color:MAP_COLORS[4]},
-      {label:`${fmt1.format(breaks[2])} – ${fmt1.format(breaks[3])}`,color:MAP_COLORS[3]},
-      {label:`${fmt1.format(breaks[1])} – ${fmt1.format(breaks[2])}`,color:MAP_COLORS[2]},
-      {label:`${fmt1.format(breaks[0])} – ${fmt1.format(breaks[1])}`,color:MAP_COLORS[1]},
-      {label:`> 0 – ${fmt1.format(breaks[0])}`,color:MAP_COLORS[0]},
-      {label:"Sem notificação",color:"#f1f5f9"}
+      {label:`${fmt1.format(breaks[3])} a ${fmt1.format(breaks[4])}`,color:MAP_COLORS[4]},
+      {label:`${fmt1.format(breaks[2])} a ${fmt1.format(breaks[3])}`,color:MAP_COLORS[3]},
+      {label:`${fmt1.format(breaks[1])} a ${fmt1.format(breaks[2])}`,color:MAP_COLORS[2]},
+      {label:`${fmt1.format(breaks[0])} a ${fmt1.format(breaks[1])}`,color:MAP_COLORS[1]},
+      {label:`até ${fmt1.format(breaks[0])}`,color:MAP_COLORS[0]},
+      {label:"Sem notificação",color:NO_DATA}
     ];
 
     legend=legendRows.map((r,i)=>`
-      <rect x="${legendX}" y="${legendY+90+i*44}" width="30" height="22" rx="5" fill="${r.color}" stroke="#cbd5e1"/>
-      <text x="${legendX+46}" y="${legendY+107+i*44}" font-size="24" fill="#1e293b">${escapeHtml(r.label)}</text>
+      <rect x="${legendX}" y="${legendY+90+i*44}" width="30" height="22" rx="3" fill="${r.color}" stroke="#c3cad3"/>
+      <text x="${legendX+46}" y="${legendY+107+i*44}" font-size="24" fill="#1b2430">${escapeHtml(r.label)}</text>
     `).join("");
   }
 
   return `
     <svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}">
       <rect width="100%" height="100%" fill="#ffffff"/>
-      <text x="70" y="70" font-family="Arial, sans-serif" font-size="42" font-weight="800" fill="#0f172a">${escapeHtml(title)}</text>
-      <text x="70" y="112" font-family="Arial, sans-serif" font-size="22" fill="#475569">${escapeHtml(subtitle)}</text>
+      <text x="70" y="70" font-family="'Source Sans 3', Arial, sans-serif" font-size="42" font-weight="700" fill="#1b2430">${escapeHtml(title)}</text>
+      <text x="70" y="112" font-family="'Source Sans 3', Arial, sans-serif" font-size="22" fill="#566170">${escapeHtml(subtitle)}</text>
       <g>${paths}</g>
-      <rect x="${legendX-32}" y="${legendY-54}" width="350" height="390" rx="24" fill="#ffffff" stroke="#cbd5e1"/>
-      <text x="${legendX}" y="${legendY}" font-family="Arial, sans-serif" font-size="28" font-weight="800" fill="#0f172a">Legenda</text>
-      <text x="${legendX}" y="${legendY+38}" font-family="Arial, sans-serif" font-size="20" fill="#64748b">${escapeHtml(indicatorLabel())}</text>
-      <text x="${legendX}" y="${legendY+66}" font-family="Arial, sans-serif" font-size="18" fill="#64748b">Classificação: ${escapeHtml(methodLabel)}</text>
+      <rect x="${legendX-32}" y="${legendY-54}" width="350" height="390" rx="10" fill="#ffffff" stroke="#c3cad3"/>
+      <text x="${legendX}" y="${legendY}" font-family="'Source Sans 3', Arial, sans-serif" font-size="28" font-weight="700" fill="#1b2430">Legenda</text>
+      <text x="${legendX}" y="${legendY+38}" font-family="'Source Sans 3', Arial, sans-serif" font-size="20" fill="#566170">${escapeHtml(indicatorLabel())}</text>
+      <text x="${legendX}" y="${legendY+66}" font-family="'Source Sans 3', Arial, sans-serif" font-size="18" fill="#566170">Classificação: ${escapeHtml(methodLabel)}</text>
       ${legend}
-      <text x="70" y="1060" font-family="Arial, sans-serif" font-size="18" fill="#64748b">
-        EpiBrasil — Painel Epidemiológico Brasileiro. Uso exploratório; não substitui sistemas oficiais de vigilância.
+      <text x="70" y="1060" font-family="'Source Sans 3', Arial, sans-serif" font-size="18" fill="#566170">
+        EpiBrasil (leprechas.github.io/epibrasil-painel). Uso exploratório; não substitui os sistemas oficiais de vigilância.
       </text>
     </svg>`;
 }
@@ -1773,8 +1893,8 @@ document.addEventListener("keydown",e=>{
 });
 
 document.addEventListener("click",e=>{
-  const icon=e.target.closest(".info-icon");
-  document.querySelectorAll(".info-icon.is-open").forEach(el=>{
+  const icon=e.target.closest(".term");
+  document.querySelectorAll(".term.is-open").forEach(el=>{
     if(el!==icon)el.classList.remove("is-open");
   });
   if(icon){
@@ -1812,6 +1932,6 @@ window.addEventListener("popstate",()=>{
 
 init().catch(e=>{
   hideLoading();
-  $("row-count").textContent="erro ao carregar";
+  $("row-count").textContent="Não foi possível carregar os dados.";
   toast("Erro ao inicializar: "+e.message,"error",8000);
 });
