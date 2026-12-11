@@ -4,8 +4,8 @@
   "description": "Painel para visualizacao exploratoria de doencas e agravos notificados no Brasil",
   "start_url": "/epibrasil-painel/",
   "display": "standalone",
-  "background_color": "#f3f6fb",
-  "theme_color": "#071b3a",
+  "background_color": "#ffffff",
+  "theme_color": "#1b2430",
   "icons": [
     {
       "src": "assets/epibrasil-favicon-16.png",
